@@ -182,7 +182,7 @@
           <h1 class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
             PHƯỢT CẦN GIỜ 26/12/2026
           </h1>
-          <span class="hidden md:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+          <span id="riderCountBadge" class="hidden md:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
             8 XE MÁY
           </span>
         </div>
@@ -229,6 +229,15 @@
       </button>
     </div>
   </header>
+
+  <!-- BANNER CHỌN ĐIỂM TRÊN BẢN ĐỒ -->
+  <div
+    id="mapPickBanner"
+    class="hidden fixed top-[74px] left-1/2 -translate-x-1/2 z-[600] bg-slate-900/95 text-white px-4 py-2 rounded-full shadow-2xl border border-sky-400/50 flex items-center gap-3 text-xs font-bold"
+  >
+    <span id="mapPickText">📍 Click lên bản đồ để chọn địa điểm</span>
+    <button onclick="cancelMapPick()" class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] cursor-pointer">Hủy</button>
+  </div>
 
   <!-- BẢNG LỊCH TRÌNH & 8 THÀNH VIÊN (BÊN PHẢI, CÓ THỂ THU GỌN) -->
   <aside
@@ -521,6 +530,13 @@
     let lastPanTime = 0;
     let lastSaveAt = 0;
     const PROGRESS_KEY = "phuot-can-gio-progress";
+    const EXTRA_COLORS = ["#e11d48", "#14b8a6", "#6366f1", "#84cc16", "#a855f7", "#0ea5e9", "#f43f5e", "#eab308"];
+    const PRESET_LOCATIONS = [
+      ...HCMC_ZONES,
+      { district: "Bình Dương", lat: 10.9804, lng: 106.6519 }
+    ];
+    let riderFormState = null; // null | { mode: 'add'|'edit', id: number|null, name, district, coord: [lat,lng] }
+    let mapPickMode = false;
 
     // Dữ liệu tuyến chính & 8 thành viên
     const mainRoutes = {
@@ -709,6 +725,12 @@
       };
 
       tileLayers.light.addTo(map);
+      map.on("click", (e) => {
+        if (!mapPickMode || !riderFormState) return;
+        riderFormState.coord = [Number(e.latlng.lat.toFixed(5)), Number(e.latlng.lng.toFixed(5))];
+        setMapPickMode(false);
+        renderRidersList();
+      });
       map.on("resize", syncActiveMaplibreLayer);
       window.addEventListener("resize", () => {
         map.invalidateSize();
@@ -740,7 +762,7 @@
     function createMotoDivIcon(rider) {
       const html = `
         <div class="rider-marker">
-          <div class="rider-label" style="background: ${rider.color}">${rider.name}</div>
+          <div class="rider-label" style="background: ${rider.color}">${escapeHtml(rider.name)}</div>
           <div id="rotator-${rider.id}" class="rider-rotator">
             <svg width="32" height="32" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
               <rect x="21" y="34" width="6" height="10" rx="3" fill="#0f172a" />
@@ -822,15 +844,43 @@
       });
     }
 
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function updateRiderCountUI() {
+      const count = riders.length;
+      const badge = document.getElementById("riderCountBadge");
+      if (badge) badge.textContent = `${count} XE MÁY`;
+      const tabBtn = document.getElementById("tabRidersBtn");
+      if (tabBtn) tabBtn.textContent = `🏍️ ${count} Thành viên`;
+    }
+
+    function recomputeRiderMeta() {
+      const total = Math.max(1, riders.length);
+      const boundsPoints = mainPlannedLine ? [...mainPlannedLine.getLatLngs()] : [];
+      riders.forEach((r, idx) => {
+        r.staggerMins = idx * 0.5;
+        r.beachAngle = (idx / total) * Math.PI * 2;
+        boundsPoints.push(r.startCoord);
+      });
+      if (boundsPoints.length) allBounds = L.latLngBounds(boundsPoints).pad(0.08);
+      updateRiderCountUI();
+    }
+
     function loadSavedProgress() {
       try {
         const raw = localStorage.getItem(PROGRESS_KEY);
         if (!raw) return null;
         const data = JSON.parse(raw);
         const time = Number(data.time);
-        if (!Number.isFinite(time)) return null;
         return {
-          time: Math.min(END_TIME, Math.max(START_TIME, time)),
+          time: Number.isFinite(time) ? Math.min(END_TIME, Math.max(START_TIME, time)) : START_TIME,
+          riders: Array.isArray(data.riders) ? data.riders : null,
           starts: Array.isArray(data.starts) ? data.starts : null
         };
       } catch (e) {
@@ -838,11 +888,31 @@
       }
     }
 
+    function restoreSavedRiders(savedRiders) {
+      if (!Array.isArray(savedRiders) || savedRiders.length === 0) return null;
+      const restored = savedRiders.map((item, idx) => {
+        const name = String(item?.name || "").trim();
+        const lat = Number(item?.coord?.[0]);
+        const lng = Number(item?.coord?.[1]);
+        if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        return {
+          id: Number.isFinite(Number(item.id)) ? Number(item.id) : idx,
+          name,
+          color: String(item.color || EXTRA_COLORS[idx % EXTRA_COLORS.length]),
+          district: String(item.district || "Tùy chỉnh"),
+          coord: [lat, lng],
+          fixedStart: item.fixedStart || null
+        };
+      });
+      return restored.every(Boolean) ? restored : null;
+    }
+
     function restoreSavedStarts(savedStarts) {
       if (!Array.isArray(savedStarts) || savedStarts.length !== RIDER_PROFILES.length) return null;
       const restored = RIDER_PROFILES.map((profile, idx) => {
         if (profile.fixedStart) {
           return {
+            ...profile,
             district: profile.fixedStart.district,
             coord: [...profile.fixedStart.coord]
           };
@@ -852,6 +922,7 @@
         const lng = Number(saved?.coord?.[1]);
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
         return {
+          ...profile,
           district: String(saved.district || ""),
           coord: [lat, lng]
         };
@@ -864,14 +935,47 @@
       try {
         localStorage.setItem(PROGRESS_KEY, JSON.stringify({
           time: currentTime,
-          starts: riders.map((r) => ({ district: r.district, coord: r.startCoord }))
+          riders: riders.map((r) => ({
+            id: r.id,
+            name: r.name,
+            color: r.color,
+            district: r.district,
+            coord: r.startCoord,
+            fixedStart: r.fixedStart || null
+          }))
         }));
         lastSaveAt = performance.now();
       } catch (e) {}
     }
 
-    async function initOrRandomizeRiders(savedStarts) {
-      // Xóa marker & polyline cũ của 8 thành viên nếu có
+    function createRiderLayers(profile, startInfo, gatherLeg, idx) {
+      const gatherLine = L.polyline(gatherLeg.coords, {
+        color: profile.color,
+        weight: 2.5,
+        opacity: 0.42,
+        dashArray: "5, 6"
+      }).addTo(map);
+
+      const homeIcon = L.divIcon({
+        className: "",
+        html: `<div class="home-pin" style="background:${profile.color}"></div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
+      });
+      const homeMarker = L.marker(startInfo.coord, { icon: homeIcon })
+        .addTo(map)
+        .bindPopup(`<div class="font-sans text-xs"><b>${escapeHtml(profile.name)}</b><br/>Xuất phát: ${escapeHtml(startInfo.district)}</div>`);
+
+      const marker = L.marker(startInfo.coord, {
+        icon: createMotoDivIcon(profile),
+        zIndexOffset: 600 + idx
+      }).addTo(map);
+
+      return { gatherLine, homeMarker, marker };
+    }
+
+    async function initOrRandomizeRiders(savedData) {
+      // Xóa marker & polyline cũ của các thành viên nếu có
       riders.forEach((r) => {
         if (r.marker) map.removeLayer(r.marker);
         if (r.homeMarker) map.removeLayer(r.homeMarker);
@@ -879,67 +983,46 @@
       });
       riders = [];
 
+      const restoredRiders = restoreSavedRiders(savedData?.riders) || restoreSavedStarts(savedData?.starts);
+      const specs = restoredRiders || (() => {
+        const starts = pickStartsForRiders();
+        return RIDER_PROFILES.map((profile, idx) => ({
+          ...profile,
+          district: starts[idx].district,
+          coord: starts[idx].coord
+        }));
+      })();
+
       loadingOverlay.style.display = "flex";
       loadingOverlay.classList.remove("opacity-0", "pointer-events-none");
-      loadingText.textContent = "Đang định tuyến đường thật cho 8 thành viên...";
+      loadingText.textContent = `Đang định tuyến đường thật cho ${specs.length} thành viên...`;
 
-      const randomStarts = restoreSavedStarts(savedStarts) || pickStartsForRiders();
-
-      // Gọi OSRM song song cho 8 thành viên (hội quân về Go! Q.7)
+      // Gọi OSRM song song cho các thành viên (hội quân về Go! Q.7)
       const gatherLegs = await Promise.all(
-        randomStarts.map((s) => fetchOSRM(s.coord, COORDS.goQ7, null))
+        specs.map((s) => fetchOSRM(s.coord, COORDS.goQ7, null))
       );
 
-      const boundsPoints = [...mainPlannedLine.getLatLngs()];
-
-      RIDER_PROFILES.forEach((profile, idx) => {
-        const startInfo = randomStarts[idx];
+      specs.forEach((spec, idx) => {
         const gatherLeg = gatherLegs[idx];
         const disperseLeg = buildLeg([...gatherLeg.coords].reverse());
-
-        // Vẽ đường hội quân mờ theo màu riêng của từng thành viên
-        const gatherLine = L.polyline(gatherLeg.coords, {
-          color: profile.color,
-          weight: 2.5,
-          opacity: 0.42,
-          dashArray: "5, 6"
-        }).addTo(map);
-
-        // Chấm tròn đánh dấu điểm xuất phát
-        const homeIcon = L.divIcon({
-          className: "",
-          html: `<div class="home-pin" style="background:${profile.color}"></div>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7]
-        });
-        const homeMarker = L.marker(startInfo.coord, { icon: homeIcon })
-          .addTo(map)
-          .bindPopup(`<div class="font-sans text-xs"><b>${profile.name}</b><br/>Xuất phát: ${startInfo.district}</div>`);
-
-        // Marker xe máy của thành viên
-        const marker = L.marker(startInfo.coord, {
-          icon: createMotoDivIcon(profile),
-          zIndexOffset: 600 + idx
-        }).addTo(map);
-
-        boundsPoints.push(startInfo.coord);
+        const layers = createRiderLayers(spec, spec, gatherLeg, idx);
 
         riders.push({
-          ...profile,
-          district: startInfo.district,
-          startCoord: startInfo.coord,
+          id: spec.id,
+          name: spec.name,
+          color: spec.color,
+          fixedStart: spec.fixedStart || null,
+          district: spec.district,
+          startCoord: spec.coord,
           gatherLeg,
           disperseLeg,
-          marker,
-          homeMarker,
-          gatherLine,
-          // Giãn cách tự nhiên trong đoàn xe (0 -> 3.5 phút) & góc đậu xe tại bãi biển
+          ...layers,
           staggerMins: idx * 0.5,
-          beachAngle: (idx / 8) * Math.PI * 2
+          beachAngle: (idx / specs.length) * Math.PI * 2
         });
       });
 
-      allBounds = L.latLngBounds(boundsPoints).pad(0.08);
+      recomputeRiderMeta();
       renderRidersList();
 
       // Ẩn màn hình loading
@@ -1269,24 +1352,280 @@
       `).join("");
     }
 
+    function setMapPickMode(active) {
+      mapPickMode = active;
+      const banner = document.getElementById("mapPickBanner");
+      const text = document.getElementById("mapPickText");
+      const mapEl = document.getElementById("map");
+      if (active) {
+        if (text && riderFormState) {
+          text.textContent = `📍 Click lên bản đồ để chọn địa điểm${riderFormState.name ? ` cho ${riderFormState.name}` : ""}`;
+        }
+        banner?.classList.remove("hidden");
+        if (mapEl) mapEl.style.cursor = "crosshair";
+      } else {
+        banner?.classList.add("hidden");
+        if (mapEl) mapEl.style.cursor = "";
+      }
+    }
+
+    window.cancelMapPick = function () {
+      setMapPickMode(false);
+    };
+
+    window.startMapPick = function () {
+      if (!riderFormState) return;
+      const nameInput = document.getElementById("riderFormName");
+      const districtInput = document.getElementById("riderFormDistrict");
+      if (nameInput) riderFormState.name = nameInput.value;
+      if (districtInput) riderFormState.district = districtInput.value;
+      setMapPickMode(true);
+    };
+
+    window.openAddRider = function () {
+      setMapPickMode(false);
+      const zone = PRESET_LOCATIONS[0];
+      riderFormState = {
+        mode: "add",
+        id: null,
+        name: "",
+        district: zone.district,
+        coord: [zone.lat, zone.lng]
+      };
+      renderRidersList();
+      document.getElementById("riderFormName")?.focus();
+    };
+
+    window.openEditRider = function (id) {
+      const r = riders.find((item) => item.id === id);
+      if (!r) return;
+      setMapPickMode(false);
+      riderFormState = {
+        mode: "edit",
+        id: r.id,
+        name: r.name,
+        district: r.district,
+        coord: [...r.startCoord]
+      };
+      renderRidersList();
+      document.getElementById("riderFormDistrict")?.focus();
+    };
+
+    window.closeRiderForm = function () {
+      setMapPickMode(false);
+      riderFormState = null;
+      renderRidersList();
+    };
+
+    window.onRiderPresetChange = function (val) {
+      if (!riderFormState || !val) return;
+      const zone = PRESET_LOCATIONS.find((z) => z.district === val);
+      if (!zone) return;
+      const nameInput = document.getElementById("riderFormName");
+      if (nameInput) riderFormState.name = nameInput.value;
+      riderFormState.district = zone.district;
+      riderFormState.coord = [zone.lat, zone.lng];
+      renderRidersList();
+    };
+
+    window.submitRiderForm = async function (e) {
+      e.preventDefault();
+      if (!riderFormState) return;
+      const name = (document.getElementById("riderFormName")?.value || "").trim();
+      const district = (document.getElementById("riderFormDistrict")?.value || "").trim() || "Tùy chỉnh";
+      const coord = riderFormState.coord;
+      if (!name || !coord) return;
+
+      setMapPickMode(false);
+      const formCopy = { ...riderFormState };
+      riderFormState = null;
+
+      loadingOverlay.style.display = "flex";
+      loadingOverlay.classList.remove("opacity-0", "pointer-events-none");
+      loadingText.textContent = `Đang tính đường thật cho ${name}...`;
+
+      const gatherLeg = await fetchOSRM(coord, COORDS.goQ7, null);
+      const disperseLeg = buildLeg([...gatherLeg.coords].reverse());
+
+      if (formCopy.mode === "add") {
+        const nextId = riders.reduce((m, r) => Math.max(m, r.id), -1) + 1;
+        const color = EXTRA_COLORS[nextId % EXTRA_COLORS.length];
+        const profile = { id: nextId, name, color, district, coord };
+        const layers = createRiderLayers(profile, profile, gatherLeg, riders.length);
+        riders.push({
+          id: nextId,
+          name,
+          color,
+          fixedStart: null,
+          district,
+          startCoord: coord,
+          gatherLeg,
+          disperseLeg,
+          ...layers,
+          staggerMins: 0,
+          beachAngle: 0
+        });
+      } else {
+        const idx = riders.findIndex((r) => r.id === formCopy.id);
+        if (idx !== -1) {
+          const r = riders[idx];
+          if (r.marker) map.removeLayer(r.marker);
+          if (r.homeMarker) map.removeLayer(r.homeMarker);
+          if (r.gatherLine) map.removeLayer(r.gatherLine);
+          r.name = name;
+          r.district = district;
+          r.startCoord = coord;
+          r.gatherLeg = gatherLeg;
+          r.disperseLeg = disperseLeg;
+          const layers = createRiderLayers(r, { district, coord }, gatherLeg, idx);
+          r.gatherLine = layers.gatherLine;
+          r.homeMarker = layers.homeMarker;
+          r.marker = layers.marker;
+        }
+      }
+
+      recomputeRiderMeta();
+      renderRidersList();
+      loadingOverlay.classList.add("opacity-0", "pointer-events-none");
+      setTimeout(() => { loadingOverlay.style.display = "none"; }, 300);
+      updateUI(false);
+      saveProgress();
+    };
+
+    window.removeRider = function (id) {
+      if (riders.length <= 1) return;
+      const idx = riders.findIndex((r) => r.id === id);
+      if (idx === -1) return;
+      const [removed] = riders.splice(idx, 1);
+      if (removed.marker) map.removeLayer(removed.marker);
+      if (removed.homeMarker) map.removeLayer(removed.homeMarker);
+      if (removed.gatherLine) map.removeLayer(removed.gatherLine);
+      if (riderFormState?.id === id) {
+        setMapPickMode(false);
+        riderFormState = null;
+      }
+      recomputeRiderMeta();
+      renderRidersList();
+      updateUI(false);
+      saveProgress();
+    };
+
+    window.clearSavedData = async function () {
+      try { localStorage.removeItem(PROGRESS_KEY); } catch (e) {}
+      setMapPickMode(false);
+      riderFormState = null;
+      setPlaying(false);
+      currentTime = START_TIME;
+      await initOrRandomizeRiders(null);
+      setPlaying(true);
+    };
+
     function renderRidersList() {
-      ridersTabContent.innerHTML = riders.map((r) => `
+      const toolbar = `
+        <div class="flex items-center gap-1.5 pb-1">
+          <button
+            onclick="openAddRider()"
+            class="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-all cursor-pointer"
+          >
+            + Thêm người
+          </button>
+          <button
+            id="clearStorageBtn"
+            onclick="clearSavedData()"
+            class="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-xs font-bold transition-all cursor-pointer"
+            title="Xóa dữ liệu đã lưu trong localStorage và khôi phục mặc định"
+          >
+            🗑️ Clear
+          </button>
+        </div>
+      `;
+
+      const formHtml = riderFormState ? `
+        <form onsubmit="submitRiderForm(event)" class="p-2.5 rounded-xl border-2 border-sky-200 bg-sky-50/70 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-sky-900">
+              ${riderFormState.mode === "add" ? "➕ Thêm thành viên" : `✏️ Sửa: ${escapeHtml(riderFormState.name)}`}
+            </span>
+            <button type="button" onclick="closeRiderForm()" class="text-xs font-bold text-slate-400 hover:text-slate-700 cursor-pointer">✕</button>
+          </div>
+          <input
+            id="riderFormName"
+            type="text"
+            required
+            placeholder="Tên thành viên"
+            value="${escapeHtml(riderFormState.name)}"
+            class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500"
+          />
+          <select
+            id="riderFormPreset"
+            onchange="onRiderPresetChange(this.value)"
+            class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500"
+          >
+            <option value="">-- Chọn nhanh khu vực --</option>
+            ${PRESET_LOCATIONS.map((z) => `<option value="${escapeHtml(z.district)}" ${z.district === riderFormState.district ? "selected" : ""}>${escapeHtml(z.district)}</option>`).join("")}
+          </select>
+          <input
+            id="riderFormDistrict"
+            type="text"
+            required
+            placeholder="Tên địa điểm xuất phát"
+            value="${escapeHtml(riderFormState.district)}"
+            class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-sky-500"
+          />
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[10px] font-mono text-slate-500 truncate">${riderFormState.coord[0].toFixed(4)}, ${riderFormState.coord[1].toFixed(4)}</span>
+            <button
+              type="button"
+              onclick="startMapPick()"
+              class="px-2 py-1 rounded-lg bg-white hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              📍 Chọn trên bản đồ
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="submit" class="flex-1 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">
+              Lưu
+            </button>
+            <button type="button" onclick="closeRiderForm()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold cursor-pointer">
+              Hủy
+            </button>
+          </div>
+        </form>
+      ` : "";
+
+      const listHtml = riders.map((r) => `
         <div
           onclick="focusRider(${r.id})"
           class="p-2.5 rounded-xl border border-slate-100 bg-slate-50/80 hover:bg-sky-50/70 transition-all flex items-center gap-2.5 cursor-pointer"
         >
           <div class="w-8 h-8 rounded-full flex items-center justify-center text-white font-extrabold text-xs shrink-0 shadow-xs" style="background:${r.color}">
-            ${r.name[0]}
+            ${escapeHtml(r.name[0] || "?")}
           </div>
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1">
-              <span class="text-xs font-extrabold text-slate-900">${r.name}</span>
-              <span class="text-[10px] font-semibold text-slate-400">${r.district}</span>
+              <span class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(r.name)}</span>
+              <span class="text-[10px] font-semibold text-slate-400 shrink-0">${escapeHtml(r.district)}</span>
             </div>
             <div id="rider-status-${r.id}" class="text-[11px] font-bold text-sky-600 truncate">Đang chuẩn bị...</div>
           </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button
+              onclick="event.stopPropagation(); openEditRider(${r.id})"
+              class="w-6 h-6 rounded-lg bg-white hover:bg-sky-100 text-slate-600 hover:text-sky-700 border border-slate-200 text-[11px] flex items-center justify-center cursor-pointer"
+              title="Sửa tên / địa điểm"
+            >✏️</button>
+            ${riders.length > 1 ? `
+            <button
+              onclick="event.stopPropagation(); removeRider(${r.id})"
+              class="w-6 h-6 rounded-lg bg-white hover:bg-rose-100 text-slate-400 hover:text-rose-600 border border-slate-200 text-[11px] flex items-center justify-center cursor-pointer"
+              title="Xóa thành viên"
+            >✕</button>
+            ` : ""}
+          </div>
         </div>
       `).join("");
+
+      ridersTabContent.innerHTML = toolbar + formHtml + listHtml;
     }
 
     window.jumpToPlan = function (id) {
@@ -1424,7 +1763,7 @@
       const saved = loadSavedProgress();
       if (saved) currentTime = saved.time;
       await loadMainRoutes();
-      await initOrRandomizeRiders(saved?.starts);
+      await initOrRandomizeRiders(saved);
       if (currentTime < END_TIME) setPlaying(true);
     };
   </script>
