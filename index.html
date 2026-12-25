@@ -12,6 +12,11 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 
+  <!-- MapLibre GL + Leaflet binding for OpenFreeMap vector tiles -->
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -159,7 +164,7 @@
       <div>
         <h3 class="text-sm font-extrabold text-slate-900">Đang tính lộ trình đường thật (OSRM)...</h3>
         <p id="loadingText" class="text-xs text-slate-500 mt-1">
-          Đang định tuyến 8 điểm xuất phát TP.HCM & tuyến Cần Giờ
+          Đang định tuyến 8 điểm xuất phát & tuyến Cần Giờ
         </p>
       </div>
     </div>
@@ -193,7 +198,7 @@
         id="randomizeBtn"
         onclick="randomizeStarts()"
         class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold shadow-lg transition-all cursor-pointer"
-        title="Tạo lại 8 điểm xuất phát ngẫu nhiên tại TP.HCM và tính lại đường thật"
+        title="Tạo lại điểm xuất phát ngẫu nhiên (Ân giữ ở Bình Dương) và tính lại đường thật"
       >
         <span>🎲</span>
         <span class="hidden sm:inline">Tạo lại 8 điểm ngẫu nhiên</span>
@@ -243,7 +248,7 @@
         </div>
       </div>
       <div id="currentStatusDesc" class="text-xs text-slate-200 mt-2 leading-snug line-clamp-2">
-        8 thành viên xuất phát từ 8 điểm ngẫu nhiên TP.HCM về Go! Nguyễn Thị Thập
+        8 thành viên xuất phát về Go! Nguyễn Thị Thập (Ân từ Bình Dương)
       </div>
     </div>
 
@@ -371,14 +376,14 @@
     ];
 
     const RIDER_PROFILES = [
-      { id: 0, name: "Minh", color: "#ef4444" },  // Đỏ
-      { id: 1, name: "Lan",  color: "#ec4899" },  // Hồng
-      { id: 2, name: "Hùng", color: "#3b82f6" },  // Xanh dương
-      { id: 3, name: "Thảo", color: "#10b981" },  // Xanh ngọc
-      { id: 4, name: "Khoa", color: "#f59e0b" },  // Cam vàng
-      { id: 5, name: "Vy",   color: "#8b5cf6" },  // Tím
-      { id: 6, name: "Tuấn", color: "#06b6d4" },  // Cyan
-      { id: 7, name: "Nhi",  color: "#f97316" }   // Cam đậm
+      { id: 0, name: "An",      color: "#ef4444" },  // Đỏ
+      { id: 1, name: "Ân",      color: "#ec4899", fixedStart: { district: "Bình Dương", coord: [10.9804, 106.6519] } },  // Hồng
+      { id: 2, name: "Cương",   color: "#3b82f6" },  // Xanh dương
+      { id: 3, name: "Minh",    color: "#10b981" },  // Xanh ngọc
+      { id: 4, name: "Vinh",    color: "#f59e0b" },  // Cam vàng
+      { id: 5, name: "Khang",   color: "#8b5cf6" },  // Tím
+      { id: 6, name: "Thuận",   color: "#06b6d4" },  // Cyan
+      { id: 7, name: "TimTini", color: "#f97316" }   // Cam đậm
     ];
 
     // 6 mốc lịch trình chính + giai đoạn hội quân
@@ -388,7 +393,7 @@
         start: 405,
         end: 450,
         timeLabel: "06:45 – 07:30",
-        title: "Hội quân từ 8 điểm TP.HCM",
+        title: "Hội quân từ 8 điểm xuất phát",
         location: "8 thành viên chạy xe máy về Go! Nguyễn Thị Thập",
         icon: "🏍️",
         badge: "Hội quân",
@@ -658,21 +663,42 @@
      * 5. KHỞI TẠO BẢN ĐỒ LEAFLET, PIN ĐIỂM MỐC & ICON XE MÁY SVG
      * =========================================================================
      */
+    function syncMaplibreLayer(layer) {
+      if (!map || !layer || typeof layer.getMaplibreMap !== "function" || !map.hasLayer(layer)) return;
+      const container = layer.getContainer();
+      const gl = layer.getMaplibreMap();
+      if (!container || !gl) return;
+      const size = map.getSize().multiplyBy(1.2);
+      container.style.width = size.x + "px";
+      container.style.height = size.y + "px";
+      const offset = map.getSize().multiplyBy(0.1);
+      const topLeft = map.containerPointToLayerPoint([0, 0]).subtract(offset);
+      L.DomUtil.setPosition(container, {
+        x: Math.round(topLeft.x),
+        y: Math.round(topLeft.y)
+      });
+      gl.resize();
+    }
+
+    function syncActiveMaplibreLayer() {
+      if (!map || !tileLayers[currentLayerKey]) return;
+      syncMaplibreLayer(tileLayers[currentLayerKey]);
+    }
+
     function initMap() {
       map = L.map("map", {
         center: COORDS.goQ7,
         zoom: 12,
+        minZoom: 1,
         zoomControl: true
       });
 
       tileLayers = {
-        light: L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-          attribution: "&copy; OpenStreetMap &copy; CARTO",
-          maxZoom: 19
+        light: L.maplibreGL({
+          style: "https://tiles.openfreemap.org/styles/positron"
         }),
-        street: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          attribution: "&copy; OpenStreetMap contributors",
-          maxZoom: 19
+        street: L.maplibreGL({
+          style: "https://tiles.openfreemap.org/styles/liberty"
         }),
         satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
           attribution: "Tiles &copy; Esri",
@@ -681,6 +707,12 @@
       };
 
       tileLayers.light.addTo(map);
+      map.on("resize", syncActiveMaplibreLayer);
+      window.addEventListener("resize", () => {
+        map.invalidateSize();
+        requestAnimationFrame(syncActiveMaplibreLayer);
+      });
+      requestAnimationFrame(syncActiveMaplibreLayer);
 
       // Các điểm ghim nổi bật của lịch trình
       const pins = [
@@ -767,10 +799,18 @@
       }).addTo(map);
     }
 
-    function pick8RandomStarts() {
-      // Xáo trộn danh sách 10 quận TP.HCM rồi lấy 8 quận khác nhau
-      const shuffled = [...HCMC_ZONES].sort(() => Math.random() - 0.5).slice(0, 8);
-      return shuffled.map((zone) => {
+    function pickStartsForRiders() {
+      const flexibleCount = RIDER_PROFILES.filter((p) => !p.fixedStart).length;
+      const shuffled = [...HCMC_ZONES].sort(() => Math.random() - 0.5).slice(0, flexibleCount);
+      let flexIdx = 0;
+      return RIDER_PROFILES.map((profile) => {
+        if (profile.fixedStart) {
+          return {
+            district: profile.fixedStart.district,
+            coord: [...profile.fixedStart.coord]
+          };
+        }
+        const zone = shuffled[flexIdx++];
         const jitterLat = (Math.random() - 0.5) * 0.016;
         const jitterLng = (Math.random() - 0.5) * 0.016;
         return {
@@ -791,9 +831,9 @@
 
       loadingOverlay.style.display = "flex";
       loadingOverlay.classList.remove("opacity-0", "pointer-events-none");
-      loadingText.textContent = "Đang định tuyến đường thật cho 8 thành viên tại TP.HCM...";
+      loadingText.textContent = "Đang định tuyến đường thật cho 8 thành viên...";
 
-      const randomStarts = pick8RandomStarts();
+      const randomStarts = pickStartsForRiders();
 
       // Gọi OSRM song song cho 8 thành viên (hội quân về Go! Q.7)
       const gatherLegs = await Promise.all(
@@ -1270,6 +1310,7 @@
         map.removeLayer(tileLayers[currentLayerKey]);
         tileLayers[key].addTo(map);
         currentLayerKey = key;
+        requestAnimationFrame(syncActiveMaplibreLayer);
 
         document.querySelectorAll(".layer-btn").forEach((b) => {
           b.classList.remove("bg-sky-600", "text-white", "shadow-xs");
