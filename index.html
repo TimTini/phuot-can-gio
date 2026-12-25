@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phượt Cần Giờ 26/12/2026 — 8 Xe Máy Trên Bản Đồ Thật</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet 1.9.4 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Be Vietnam Pro', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow: hidden;
+    }
+
+    /* Thanh trượt thời gian */
+    input[type="range"].timeline-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 7px;
+      border-radius: 9999px;
+      background: #e2e8f0;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].timeline-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #0284c7;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.55);
+      cursor: grab;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"].timeline-slider::-webkit-slider-thumb:active {
+      cursor: grabbing;
+      transform: scale(1.18);
+    }
+
+    input[type="range"].timeline-slider::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #0284c7;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.55);
+      cursor: grab;
+    }
+
+    /* Marker xe máy cho từng thành viên */
+    .rider-marker {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .rider-rotator {
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.08s linear;
+      filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.45));
+    }
+
+    .rider-label {
+      position: absolute;
+      bottom: 34px;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 10px;
+      font-weight: 800;
+      color: #ffffff;
+      padding: 1px 6px;
+      border-radius: 9999px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.35);
+      border: 1.5px solid #ffffff;
+      pointer-events: none;
+      line-height: 1.35;
+    }
+
+    /* Pin điểm mốc chính */
+    .stop-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #0284c7;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.32);
+      font-size: 16px;
+      transition: transform 0.2s ease;
+    }
+    .stop-pin:hover {
+      transform: scale(1.15);
+    }
+
+    /* Điểm xuất phát nhỏ của 8 thành viên */
+    .home-pin {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.4);
+    }
+
+    /* Thanh cuộn mảnh */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+
+    /* Đẩy nút zoom Leaflet xuống dưới thanh tiêu đề */
+    .leaflet-top.leaflet-left {
+      top: 72px;
+      left: 12px;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-800 h-screen w-screen relative select-none">
+
+  <!-- BẢN ĐỒ TOÀN MÀN HÌNH -->
+  <div id="map" class="w-full h-full z-0"></div>
+
+  <!-- MÀN HÌNH LOADING KHI ĐANG TẢI ĐƯỜNG THẬT OSRM -->
+  <div id="loadingOverlay" class="fixed inset-0 z-[1000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 transition-opacity duration-300">
+    <div class="bg-white rounded-2xl p-6 shadow-2xl max-w-sm w-full text-center space-y-3">
+      <div class="w-12 h-12 mx-auto rounded-full border-4 border-sky-100 border-t-sky-600 animate-spin"></div>
+      <div>
+        <h3 class="text-sm font-extrabold text-slate-900">Đang tính lộ trình đường thật (OSRM)...</h3>
+        <p id="loadingText" class="text-xs text-slate-500 mt-1">
+          Đang định tuyến 8 điểm xuất phát TP.HCM & tuyến Cần Giờ
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- THANH TIÊU ĐỀ NỔI PHÍA TRÊN -->
+  <header class="fixed top-3 left-3 right-3 z-[500] pointer-events-none flex flex-wrap items-center justify-between gap-2">
+    <!-- Logo & Tiêu đề -->
+    <div class="pointer-events-auto bg-white/95 backdrop-blur-md rounded-2xl px-3.5 py-2 shadow-lg border border-slate-200/80 flex items-center gap-2.5 max-w-full">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-teal-500 flex items-center justify-center text-white text-lg shadow-xs shrink-0">
+        🏍️
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+            PHƯỢT CẦN GIỜ 26/12/2026
+          </h1>
+          <span class="hidden md:inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+            8 XE MÁY
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-500 truncate">
+          Hội quân Q.7 • Phà Bình Khánh • Bãi biển Cần Giờ
+        </p>
+      </div>
+    </div>
+
+    <!-- Nhóm nút chức năng: Random 8 điểm, Kiểu bản đồ, Mở/Đóng Sidebar -->
+    <div class="pointer-events-auto flex flex-wrap items-center gap-2">
+      <button
+        id="randomizeBtn"
+        onclick="randomizeStarts()"
+        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold shadow-lg transition-all cursor-pointer"
+        title="Tạo lại 8 điểm xuất phát ngẫu nhiên tại TP.HCM và tính lại đường thật"
+      >
+        <span>🎲</span>
+        <span class="hidden sm:inline">Tạo lại 8 điểm ngẫu nhiên</span>
+        <span class="sm:hidden">Random 8 điểm</span>
+      </button>
+
+      <!-- Chọn kiểu bản đồ -->
+      <div class="bg-white/95 backdrop-blur-md p-1 rounded-xl shadow-lg border border-slate-200/80 inline-flex items-center">
+        <button data-layer="light" class="layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-sky-600 text-white shadow-xs transition-all cursor-pointer">
+          Sáng
+        </button>
+        <button data-layer="street" class="layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+          Đường phố
+        </button>
+        <button data-layer="satellite" class="layer-btn px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+          Vệ tinh
+        </button>
+      </div>
+
+      <!-- Nút bật/tắt bảng lịch trình -->
+      <button
+        id="toggleSidebarBtn"
+        onclick="toggleSidebar()"
+        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/95 hover:bg-slate-50 text-slate-800 text-xs font-bold shadow-lg border border-slate-200/80 transition-all cursor-pointer"
+      >
+        <span>📋</span>
+        <span class="hidden sm:inline">Lịch trình</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- BẢNG LỊCH TRÌNH & 8 THÀNH VIÊN (BÊN PHẢI, CÓ THỂ THU GỌN) -->
+  <aside
+    id="sidebarPanel"
+    class="fixed top-[70px] right-3 bottom-[148px] sm:bottom-[124px] w-[320px] sm:w-[350px] max-w-[calc(100vw-24px)] z-[450] bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden transition-transform duration-300 translate-x-0"
+  >
+    <!-- Đồng hồ & Giai đoạn hiện tại -->
+    <div class="p-3.5 bg-gradient-to-r from-slate-900 to-slate-800 text-white shrink-0">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Giờ giả lập • 26/12/2026</div>
+          <div id="clockDisplay" class="text-3xl font-extrabold tabular-nums leading-none mt-0.5">06:45</div>
+        </div>
+        <div class="text-right">
+          <div id="phaseEmoji" class="text-2xl leading-none">🌅</div>
+          <div id="phaseBadge" class="text-[11px] font-bold text-amber-300 mt-1">Hội quân</div>
+        </div>
+      </div>
+      <div id="currentStatusDesc" class="text-xs text-slate-200 mt-2 leading-snug line-clamp-2">
+        8 thành viên xuất phát từ 8 điểm ngẫu nhiên TP.HCM về Go! Nguyễn Thị Thập
+      </div>
+    </div>
+
+    <!-- Tab chuyển đổi giữa Lịch trình & 8 Thành viên -->
+    <div class="grid grid-cols-2 p-1.5 bg-slate-100 border-b border-slate-200 shrink-0 gap-1">
+      <button id="tabPlanBtn" onclick="switchSidebarTab('plan')" class="py-1.5 rounded-lg text-xs font-extrabold bg-white text-sky-700 shadow-xs transition-all cursor-pointer">
+        📅 Lịch trình (6 mốc)
+      </button>
+      <button id="tabRidersBtn" onclick="switchSidebarTab('riders')" class="py-1.5 rounded-lg text-xs font-extrabold text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+        🏍️ 8 Thành viên
+      </button>
+    </div>
+
+    <!-- Nội dung Tab 1: Danh sách 6 mốc lịch trình -->
+    <div id="planTabContent" class="flex-1 overflow-y-auto custom-scroll p-2.5 space-y-2">
+      <!-- Render bằng JS -->
+    </div>
+
+    <!-- Nội dung Tab 2: Trạng thái 8 thành viên -->
+    <div id="ridersTabContent" class="hidden flex-1 overflow-y-auto custom-scroll p-2.5 space-y-2">
+      <!-- Render bằng JS -->
+    </div>
+  </aside>
+
+  <!-- THANH ĐIỀU KHIỂN THỜI GIAN PHÍA DƯỚI -->
+  <footer class="fixed bottom-3 left-3 right-3 z-[500] bg-white/95 backdrop-blur-md rounded-2xl px-4 py-3 shadow-2xl border border-slate-200/90">
+    <div class="max-w-[1440px] mx-auto space-y-2.5">
+      <!-- Thanh trượt thời gian 06:45 -> 18:00 -->
+      <div class="space-y-1">
+        <input
+          id="timelineSlider"
+          type="range"
+          min="405"
+          max="1080"
+          step="0.25"
+          value="405"
+          aria-label="Thanh thời gian lịch trình"
+          class="timeline-slider"
+        />
+        <div class="relative h-4 text-[10px] font-bold text-slate-500">
+          <button onclick="setTime(405)" class="absolute left-0 hover:text-sky-600 cursor-pointer">06:45</button>
+          <button onclick="setTime(450)" class="absolute -translate-x-1/2 hover:text-sky-600 cursor-pointer" style="left: 6.67%">07:30</button>
+          <button onclick="setTime(480)" class="absolute -translate-x-1/2 hover:text-sky-600 hidden sm:inline cursor-pointer" style="left: 11.11%">08:00</button>
+          <button onclick="setTime(510)" class="absolute -translate-x-1/2 hover:text-sky-600 cursor-pointer" style="left: 15.56%">08:30</button>
+          <button onclick="setTime(630)" class="absolute -translate-x-1/2 hover:text-sky-600 cursor-pointer" style="left: 33.33%">10:30</button>
+          <button onclick="setTime(870)" class="absolute -translate-x-1/2 hover:text-sky-600 cursor-pointer" style="left: 68.89%">14:30</button>
+          <button onclick="setTime(1020)" class="absolute -translate-x-1/2 hover:text-sky-600 cursor-pointer" style="left: 91.11%">17:00</button>
+          <button onclick="setTime(1080)" class="absolute right-0 hover:text-sky-600 cursor-pointer">18:00</button>
+        </div>
+      </div>
+
+      <!-- Hàng nút điều khiển -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- Trái: Play/Pause & Reset -->
+        <div class="flex items-center gap-2">
+          <button
+            id="playPauseBtn"
+            class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer"
+          >
+            <span id="playPauseIcon">▶</span>
+            <span id="playPauseLabel">Phát</span>
+          </button>
+          <button
+            id="resetBtn"
+            class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-xs sm:text-sm transition-all cursor-pointer"
+            title="Đặt lại về 06:45"
+          >
+            <span>↺</span>
+            <span class="hidden sm:inline">Đặt lại</span>
+          </button>
+        </div>
+
+        <!-- Giữa: Tốc độ 1x, 2x, 5x, 10x, 20x -->
+        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+          <span class="text-[10px] font-bold text-slate-500 px-1.5 hidden md:inline">Tốc độ:</span>
+          <button data-speed="1" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-extrabold bg-white text-sky-700 shadow-xs cursor-pointer">1x</button>
+          <button data-speed="2" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-extrabold text-slate-600 hover:text-slate-900 cursor-pointer">2x</button>
+          <button data-speed="5" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-extrabold text-slate-600 hover:text-slate-900 cursor-pointer">5x</button>
+          <button data-speed="10" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-extrabold text-slate-600 hover:text-slate-900 cursor-pointer">10x</button>
+          <button data-speed="20" class="speed-btn px-2 py-1 rounded-lg text-[11px] font-extrabold text-slate-600 hover:text-slate-900 cursor-pointer">20x</button>
+        </div>
+
+        <!-- Phải: Bám theo đoàn xe / Toàn cảnh -->
+        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+          <button id="camFollowBtn" onclick="setCameraMode('follow')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white text-sky-700 shadow-xs transition-all cursor-pointer">
+            🎯 Bám đoàn
+          </button>
+          <button id="camOverviewBtn" onclick="setCameraMode('overview')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+            🗺️ Toàn cảnh
+          </button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. CẤU HÌNH TỌA ĐỘ THỰC TẾ, 8 THÀNH VIÊN & LỊCH TRÌNH (06:45 - 18:00)
+     * =========================================================================
+     */
+    const START_TIME = 405; // 06:45
+    const END_TIME = 1080;  // 18:00
+
+    const COORDS = {
+      goQ7: [10.7418, 106.7165],         // Go! Nguyễn Thị Thập (99 Nguyễn Thị Thập, Q.7)
+      breakfast85: [10.7416, 106.7183],  // 85 Nguyễn Thị Thập, Q.7
+      ferryNhaBe: [10.6713, 106.7689],   // Phà Bình Khánh (Bờ Nhà Bè)
+      ferryCanGio: [10.6656, 106.7745],  // Phà Bình Khánh (Bờ Cần Giờ)
+      canGioBeach: [10.4058, 106.9565]   // Bãi biển Công viên Cần Giờ (Đường Duyên Hải)
+    };
+
+    // 10 khu vực quận/huyện tại TP.HCM để random 8 điểm xuất phát
+    const HCMC_ZONES = [
+      { district: "Quận 1", lat: 10.7756, lng: 106.7019 },
+      { district: "Quận 3", lat: 10.7843, lng: 106.6844 },
+      { district: "Quận 4", lat: 10.7615, lng: 106.7052 },
+      { district: "Quận 5", lat: 10.7540, lng: 106.6633 },
+      { district: "Quận 7", lat: 10.7315, lng: 106.7218 },
+      { district: "Bình Thạnh", lat: 10.8038, lng: 106.7072 },
+      { district: "Phú Nhuận", lat: 10.7991, lng: 106.6803 },
+      { district: "Tân Bình", lat: 10.8014, lng: 106.6525 },
+      { district: "TP. Thủ Đức", lat: 10.8231, lng: 106.7580 },
+      { district: "Nhà Bè", lat: 10.6952, lng: 106.7362 }
+    ];
+
+    const RIDER_PROFILES = [
+      { id: 0, name: "Minh", color: "#ef4444" },  // Đỏ
+      { id: 1, name: "Lan",  color: "#ec4899" },  // Hồng
+      { id: 2, name: "Hùng", color: "#3b82f6" },  // Xanh dương
+      { id: 3, name: "Thảo", color: "#10b981" },  // Xanh ngọc
+      { id: 4, name: "Khoa", color: "#f59e0b" },  // Cam vàng
+      { id: 5, name: "Vy",   color: "#8b5cf6" },  // Tím
+      { id: 6, name: "Tuấn", color: "#06b6d4" },  // Cyan
+      { id: 7, name: "Nhi",  color: "#f97316" }   // Cam đậm
+    ];
+
+    // 6 mốc lịch trình chính + giai đoạn hội quân
+    const ITINERARY = [
+      {
+        id: 0,
+        start: 405,
+        end: 450,
+        timeLabel: "06:45 – 07:30",
+        title: "Hội quân từ 8 điểm TP.HCM",
+        location: "8 thành viên chạy xe máy về Go! Nguyễn Thị Thập",
+        icon: "🏍️",
+        badge: "Hội quân",
+        zoom: 12,
+        focusCoord: COORDS.goQ7
+      },
+      {
+        id: 1,
+        start: 450,
+        end: 480,
+        timeLabel: "07:30 – 08:00",
+        title: "Tập trung tại Go! Nguyễn Thị Thập",
+        location: "99 Nguyễn Thị Thập, Q.7 — Điểm danh & chuẩn bị",
+        icon: "📍",
+        badge: "Tập trung",
+        zoom: 16,
+        focusCoord: COORDS.goQ7
+      },
+      {
+        id: 2,
+        start: 480,
+        end: 510,
+        timeLabel: "08:00 – 08:30",
+        title: "Ăn sáng tại 85 Nguyễn Thị Thập",
+        location: "Bò né, bánh canh, hủ tiếu...",
+        icon: "🍜",
+        badge: "Ăn sáng",
+        zoom: 16,
+        focusCoord: COORDS.breakfast85
+      },
+      {
+        id: 3,
+        start: 510,
+        end: 630,
+        timeLabel: "08:30 – 10:30",
+        title: "Di chuyển đến Bãi biển Cần Giờ",
+        location: "Huỳnh Tấn Phát → Phà Bình Khánh → Đường Rừng Sác → Duyên Hải",
+        icon: "⛴️",
+        badge: "Đi Cần Giờ",
+        zoom: 12,
+        focusCoord: COORDS.ferryNhaBe
+      },
+      {
+        id: 4,
+        start: 630,
+        end: 870,
+        timeLabel: "10:30 – 14:30",
+        title: "Nghỉ ngơi, ăn trưa, vui chơi (Tùy chọn)",
+        location: "Bãi biển Công viên Cần Giờ (đường Duyên Hải)",
+        icon: "🏖️",
+        badge: "Vui chơi",
+        zoom: 15,
+        focusCoord: COORDS.canGioBeach
+      },
+      {
+        id: 5,
+        start: 870,
+        end: 1020,
+        timeLabel: "14:30 – 17:00",
+        title: "Di chuyển về lại TP.HCM",
+        location: "Đường Rừng Sác → Phà Bình Khánh → Quận 7, TP.HCM",
+        icon: "🌅",
+        badge: "Về TP.HCM",
+        zoom: 12,
+        focusCoord: COORDS.ferryCanGio
+      },
+      {
+        id: 6,
+        start: 1020,
+        end: 1080,
+        timeLabel: "17:00 – 18:00",
+        title: "Ăn tối (Tùy chọn) & Giải tán",
+        location: "17:00 ăn tối Q.7 • 17:30 – 18:00 tỏa về 8 điểm ban đầu",
+        icon: "🍻",
+        badge: "Ăn tối & Về nhà",
+        zoom: 12,
+        focusCoord: COORDS.goQ7
+      }
+    ];
+
+    // Tọa độ đường thật dự phòng (dọc theo Huỳnh Tấn Phát -> Phà Bình Khánh -> Đường Rừng Sác -> Đường Duyên Hải)
+    const FALLBACK_MAIN = {
+      breakfast: [COORDS.goQ7, COORDS.breakfast85],
+      toFerry: [
+        COORDS.breakfast85,
+        [10.7409, 106.7265],
+        [10.7365, 106.7345], // Ngã tư Huỳnh Tấn Phát
+        [10.7185, 106.7392], // Huỳnh Tấn Phát Q.7
+        [10.6980, 106.7455], // Huỳnh Tấn Phát Nhà Bè
+        [10.6815, 106.7565],
+        COORDS.ferryNhaBe
+      ],
+      ferryCross: [COORDS.ferryNhaBe, COORDS.ferryCanGio],
+      toBeach: [
+        COORDS.ferryCanGio,
+        [10.6520, 106.7825], // Đường Rừng Sác
+        [10.6250, 106.7990],
+        [10.5920, 106.8210], // Cầu Dần Xây
+        [10.5580, 106.8450],
+        [10.5180, 106.8730],
+        [10.4820, 106.8980],
+        [10.4480, 106.9240],
+        [10.4220, 106.9440],
+        [10.4110, 106.9510], // Đường Duyên Hải
+        COORDS.canGioBeach
+      ]
+    };
+
+    /**
+     * =========================================================================
+     * 2. BIẾN TRẠNG THÁI ỨNG DỤNG
+     * =========================================================================
+     */
+    let map;
+    let tileLayers = {};
+    let currentLayerKey = "light";
+    let cameraMode = "follow"; // 'follow' | 'overview'
+    let sidebarOpen = window.innerWidth >= 768;
+
+    let currentTime = START_TIME;
+    let isPlaying = false;
+    let playbackSpeed = 1;
+    let lastTimestamp = null;
+    let activePlanId = -1;
+    let lastPanTime = 0;
+
+    // Dữ liệu tuyến chính & 8 thành viên
+    const mainRoutes = {
+      breakfast: null,
+      toFerry: null,
+      ferryCross: null,
+      toBeach: null,
+      backToFerry: null,
+      ferryBack: null,
+      backToQ7: null
+    };
+
+    let riders = []; // Mỗi rider: { id, name, color, district, startCoord, gatherLeg, disperseLeg, marker, homeMarker, gatherLine, beachAngle, staggerMins }
+    let mainPlannedLine = null;
+    let allBounds = null;
+
+    // DOM Elements
+    const loadingOverlay = document.getElementById("loadingOverlay");
+    const loadingText = document.getElementById("loadingText");
+    const clockDisplay = document.getElementById("clockDisplay");
+    const phaseEmoji = document.getElementById("phaseEmoji");
+    const phaseBadge = document.getElementById("phaseBadge");
+    const currentStatusDesc = document.getElementById("currentStatusDesc");
+    const slider = document.getElementById("timelineSlider");
+    const playPauseBtn = document.getElementById("playPauseBtn");
+    const playPauseIcon = document.getElementById("playPauseIcon");
+    const playPauseLabel = document.getElementById("playPauseLabel");
+    const resetBtn = document.getElementById("resetBtn");
+    const planTabContent = document.getElementById("planTabContent");
+    const ridersTabContent = document.getElementById("ridersTabContent");
+    const sidebarPanel = document.getElementById("sidebarPanel");
+
+    /**
+     * =========================================================================
+     * 3. HÀM TOÁN HỌC GPS & NỘI SUY POLYLINE
+     * =========================================================================
+     */
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function calculateBearing(lat1, lon1, lat2, lon2) {
+      const phi1 = lat1 * Math.PI / 180;
+      const phi2 = lat2 * Math.PI / 180;
+      const dLambda = (lon2 - lon1) * Math.PI / 180;
+      const y = Math.sin(dLambda) * Math.cos(phi2);
+      const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    function buildLeg(coords) {
+      const cumDist = [0];
+      let total = 0;
+      for (let i = 1; i < coords.length; i++) {
+        total += haversineKm(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+        cumDist.push(total);
+      }
+      return { coords, cumDist, totalKm: total };
+    }
+
+    function sampleLeg(leg, progress) {
+      const p = Math.min(1, Math.max(0, progress));
+      const coords = leg.coords;
+      const cumDist = leg.cumDist;
+      const targetKm = p * leg.totalKm;
+
+      if (p <= 0 || coords.length < 2) {
+        const b = coords.length >= 2 ? calculateBearing(coords[0][0], coords[0][1], coords[1][0], coords[1][1]) : 0;
+        return { latlng: coords[0], bearing: b };
+      }
+      if (p >= 1) {
+        const last = coords.length - 1;
+        const b = calculateBearing(coords[last - 1][0], coords[last - 1][1], coords[last][0], coords[last][1]);
+        return { latlng: coords[last], bearing: b };
+      }
+
+      let low = 0, high = cumDist.length - 1;
+      while (low < high - 1) {
+        const mid = (low + high) >> 1;
+        if (cumDist[mid] <= targetKm) low = mid;
+        else high = mid;
+      }
+
+      const segStart = cumDist[low];
+      const segEnd = cumDist[low + 1];
+      const frac = segEnd > segStart ? (targetKm - segStart) / (segEnd - segStart) : 0;
+      const p1 = coords[low];
+      const p2 = coords[low + 1];
+
+      return {
+        latlng: [p1[0] + (p2[0] - p1[0]) * frac, p1[1] + (p2[1] - p1[1]) * frac],
+        bearing: calculateBearing(p1[0], p1[1], p2[0], p2[1])
+      };
+    }
+
+    function formatMinutes(totalMins) {
+      const clamped = Math.min(END_TIME, Math.max(START_TIME, totalMins));
+      const h = Math.floor(clamped / 60);
+      const m = Math.floor(clamped % 60);
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    }
+
+    /**
+     * =========================================================================
+     * 4. TẢI ĐƯỜNG THẬT TỪ OSRM API (KÈM FALLBACK AN TOÀN)
+     * =========================================================================
+     */
+    async function fetchOSRM(startCoord, endCoord, fallbackCoords) {
+      const url = `https://router.project-osrm.org/route/v1/driving/${startCoord[1]},${startCoord[0]};${endCoord[1]},${endCoord[0]}?overview=full&geometries=geojson`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5500);
+
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data.code === "Ok" && data.routes?.[0]?.geometry?.coordinates?.length > 1) {
+          const latLngs = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+          return buildLeg(latLngs);
+        }
+        throw new Error("No route");
+      } catch (e) {
+        clearTimeout(timer);
+        // Nếu không có fallback sẵn, tạo đường cong nhẹ 3 điểm giữa start và end
+        if (fallbackCoords) return buildLeg(fallbackCoords);
+        const midLat = (startCoord[0] + endCoord[0]) / 2 + (Math.random() - 0.5) * 0.004;
+        const midLng = (startCoord[1] + endCoord[1]) / 2 + (Math.random() - 0.5) * 0.004;
+        return buildLeg([startCoord, [midLat, midLng], endCoord]);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 5. KHỞI TẠO BẢN ĐỒ LEAFLET, PIN ĐIỂM MỐC & ICON XE MÁY SVG
+     * =========================================================================
+     */
+    function initMap() {
+      map = L.map("map", {
+        center: COORDS.goQ7,
+        zoom: 12,
+        zoomControl: true
+      });
+
+      tileLayers = {
+        light: L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+          attribution: "&copy; OpenStreetMap &copy; CARTO",
+          maxZoom: 19
+        }),
+        street: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors",
+          maxZoom: 19
+        }),
+        satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+          attribution: "Tiles &copy; Esri",
+          maxZoom: 19
+        })
+      };
+
+      tileLayers.light.addTo(map);
+
+      // Các điểm ghim nổi bật của lịch trình
+      const pins = [
+        { coord: COORDS.goQ7, emoji: "🛒", title: "Go! Nguyễn Thị Thập", desc: "99 Nguyễn Thị Thập, Q.7 (07:30 Tập trung)", border: "#ef4444" },
+        { coord: COORDS.breakfast85, emoji: "🍜", title: "85 Nguyễn Thị Thập", desc: "Ăn sáng: Bò né, bánh canh, hủ tiếu (08:00)", border: "#f59e0b" },
+        { coord: COORDS.ferryNhaBe, emoji: "⛴️", title: "Phà Bình Khánh", desc: "Cửa ngõ qua Cần Giờ", border: "#0284c7" },
+        { coord: COORDS.canGioBeach, emoji: "🏖️", title: "Bãi biển Công viên Cần Giờ", desc: "Đường Duyên Hải (10:30 – 14:30)", border: "#14b8a6" }
+      ];
+
+      pins.forEach((p) => {
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="stop-pin" style="border-color: ${p.border}">${p.emoji}</div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17]
+        });
+        L.marker(p.coord, { icon, zIndexOffset: 200 })
+          .addTo(map)
+          .bindPopup(`<div class="font-sans"><div class="font-bold text-slate-900 text-sm">${p.title}</div><div class="text-xs text-slate-600 mt-0.5">${p.desc}</div></div>`);
+      });
+    }
+
+    function createMotoDivIcon(rider) {
+      const html = `
+        <div class="rider-marker">
+          <div class="rider-label" style="background: ${rider.color}">${rider.name}</div>
+          <div id="rotator-${rider.id}" class="rider-rotator">
+            <svg width="32" height="32" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="21" y="34" width="6" height="10" rx="3" fill="#0f172a" />
+              <rect x="21" y="4" width="6" height="10" rx="3" fill="#0f172a" />
+              <path d="M13 15 L35 15" stroke="#0f172a" stroke-width="4" stroke-linecap="round" />
+              <ellipse cx="24" cy="10.5" rx="3.5" ry="2" fill="#fef08a" />
+              <rect x="17.5" y="13" width="13" height="24" rx="6.5" fill="${rider.color}" stroke="#ffffff" stroke-width="2.5" />
+              <circle cx="24" cy="23" r="6" fill="#ffffff" stroke="#0f172a" stroke-width="2" />
+              <path d="M20 19.5 Q24 17 28 19.5" stroke="${rider.color}" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+          </div>
+        </div>
+      `;
+      return L.divIcon({
+        className: "",
+        html,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 6. TẢI TUYẾN CHÍNH & KHỞI TẠO / RANDOM 8 ĐIỂM XUẤT PHÁT
+     * =========================================================================
+     */
+    async function loadMainRoutes() {
+      loadingText.textContent = "Đang tải tuyến đường chính TP.HCM ⇄ Phà Bình Khánh ⇄ Cần Giờ...";
+      const [breakfast, toFerry, toBeach, backToFerry, backToQ7] = await Promise.all([
+        fetchOSRM(COORDS.goQ7, COORDS.breakfast85, FALLBACK_MAIN.breakfast),
+        fetchOSRM(COORDS.breakfast85, COORDS.ferryNhaBe, FALLBACK_MAIN.toFerry),
+        fetchOSRM(COORDS.ferryCanGio, COORDS.canGioBeach, FALLBACK_MAIN.toBeach),
+        fetchOSRM(COORDS.canGioBeach, COORDS.ferryCanGio, [...FALLBACK_MAIN.toBeach].reverse()),
+        fetchOSRM(COORDS.ferryNhaBe, COORDS.goQ7, [...FALLBACK_MAIN.toFerry].reverse())
+      ]);
+
+      mainRoutes.breakfast = breakfast;
+      mainRoutes.toFerry = toFerry;
+      mainRoutes.ferryCross = buildLeg(FALLBACK_MAIN.ferryCross);
+      mainRoutes.toBeach = toBeach;
+      mainRoutes.backToFerry = backToFerry;
+      mainRoutes.ferryBack = buildLeg([COORDS.ferryCanGio, COORDS.ferryNhaBe]);
+      mainRoutes.backToQ7 = backToQ7;
+
+      const fullMainCoords = [
+        ...mainRoutes.breakfast.coords,
+        ...mainRoutes.toFerry.coords,
+        ...mainRoutes.ferryCross.coords,
+        ...mainRoutes.toBeach.coords
+      ];
+
+      if (mainPlannedLine) map.removeLayer(mainPlannedLine);
+      mainPlannedLine = L.polyline(fullMainCoords, {
+        color: "#0284c7",
+        weight: 5,
+        opacity: 0.45,
+        dashArray: "8, 8"
+      }).addTo(map);
+    }
+
+    function pick8RandomStarts() {
+      // Xáo trộn danh sách 10 quận TP.HCM rồi lấy 8 quận khác nhau
+      const shuffled = [...HCMC_ZONES].sort(() => Math.random() - 0.5).slice(0, 8);
+      return shuffled.map((zone) => {
+        const jitterLat = (Math.random() - 0.5) * 0.016;
+        const jitterLng = (Math.random() - 0.5) * 0.016;
+        return {
+          district: zone.district,
+          coord: [zone.lat + jitterLat, zone.lng + jitterLng]
+        };
+      });
+    }
+
+    async function initOrRandomizeRiders() {
+      // Xóa marker & polyline cũ của 8 thành viên nếu có
+      riders.forEach((r) => {
+        if (r.marker) map.removeLayer(r.marker);
+        if (r.homeMarker) map.removeLayer(r.homeMarker);
+        if (r.gatherLine) map.removeLayer(r.gatherLine);
+      });
+      riders = [];
+
+      loadingOverlay.style.display = "flex";
+      loadingOverlay.classList.remove("opacity-0", "pointer-events-none");
+      loadingText.textContent = "Đang định tuyến đường thật cho 8 thành viên tại TP.HCM...";
+
+      const randomStarts = pick8RandomStarts();
+
+      // Gọi OSRM song song cho 8 thành viên (hội quân về Go! Q.7)
+      const gatherLegs = await Promise.all(
+        randomStarts.map((s) => fetchOSRM(s.coord, COORDS.goQ7, null))
+      );
+
+      const boundsPoints = [...mainPlannedLine.getLatLngs()];
+
+      RIDER_PROFILES.forEach((profile, idx) => {
+        const startInfo = randomStarts[idx];
+        const gatherLeg = gatherLegs[idx];
+        const disperseLeg = buildLeg([...gatherLeg.coords].reverse());
+
+        // Vẽ đường hội quân mờ theo màu riêng của từng thành viên
+        const gatherLine = L.polyline(gatherLeg.coords, {
+          color: profile.color,
+          weight: 2.5,
+          opacity: 0.42,
+          dashArray: "5, 6"
+        }).addTo(map);
+
+        // Chấm tròn đánh dấu điểm xuất phát
+        const homeIcon = L.divIcon({
+          className: "",
+          html: `<div class="home-pin" style="background:${profile.color}"></div>`,
+          iconSize: [14, 14],
+          iconAnchor: [7, 7]
+        });
+        const homeMarker = L.marker(startInfo.coord, { icon: homeIcon })
+          .addTo(map)
+          .bindPopup(`<div class="font-sans text-xs"><b>${profile.name}</b><br/>Xuất phát: ${startInfo.district}</div>`);
+
+        // Marker xe máy của thành viên
+        const marker = L.marker(startInfo.coord, {
+          icon: createMotoDivIcon(profile),
+          zIndexOffset: 600 + idx
+        }).addTo(map);
+
+        boundsPoints.push(startInfo.coord);
+
+        riders.push({
+          ...profile,
+          district: startInfo.district,
+          startCoord: startInfo.coord,
+          gatherLeg,
+          disperseLeg,
+          marker,
+          homeMarker,
+          gatherLine,
+          // Giãn cách tự nhiên trong đoàn xe (0 -> 3.5 phút) & góc đậu xe tại bãi biển
+          staggerMins: idx * 0.5,
+          beachAngle: (idx / 8) * Math.PI * 2
+        });
+      });
+
+      allBounds = L.latLngBounds(boundsPoints).pad(0.08);
+      renderRidersList();
+
+      // Ẩn màn hình loading
+      loadingOverlay.classList.add("opacity-0", "pointer-events-none");
+      setTimeout(() => { loadingOverlay.style.display = "none"; }, 300);
+
+      updateUI(true);
+    }
+
+    window.randomizeStarts = async function () {
+      setPlaying(false);
+      currentTime = START_TIME;
+      await initOrRandomizeRiders();
+    };
+
+    /**
+     * =========================================================================
+     * 7. TÍNH TOÁN VỊ TRÍ & TRẠNG THÁI CỦA TỪNG THÀNH VIÊN THEO THỜI GIAN
+     * =========================================================================
+     */
+    function computeRiderState(rider, mins) {
+      // 1. 06:45 - 07:30: Hội quân từ 8 điểm ngẫu nhiên về Go! Q.7
+      if (mins < 450) {
+        // Mỗi người tới sớm/muộn lệch nhau nhẹ 1-2 phút cho tự nhiên
+        const arriveTime = 445 + (rider.id % 5);
+        const p = Math.min(1, Math.max(0, (mins - 405) / (arriveTime - 405)));
+        const sample = sampleLeg(rider.gatherLeg, p);
+        return {
+          latlng: sample.latlng,
+          bearing: sample.bearing,
+          status: p >= 1 ? "Đã tới Go! Q.7" : `Từ ${rider.district} → Q.7`,
+          badgeColor: p >= 1 ? "text-emerald-600" : "text-sky-600"
+        };
+      }
+
+      // 2. 07:30 - 08:00: Tập trung đông đủ tại Go! Nguyễn Thị Thập (đứng vòng tròn quanh bãi xe)
+      if (mins < 480) {
+        const r = 0.00025;
+        const lat = COORDS.goQ7[0] + Math.sin(rider.beachAngle) * r;
+        const lng = COORDS.goQ7[1] + Math.cos(rider.beachAngle) * r;
+        return {
+          latlng: [lat, lng],
+          bearing: 90,
+          status: "Tập trung tại Go! Q.7",
+          badgeColor: "text-emerald-600"
+        };
+      }
+
+      // 3. 08:00 - 08:30: Sang ăn sáng tại 85 Nguyễn Thị Thập (08:00-08:04 chạy sang, 08:04-08:30 ăn sáng)
+      if (mins < 484) {
+        const p = Math.min(1, Math.max(0, (mins - 480) / 4));
+        const sample = sampleLeg(mainRoutes.breakfast, p);
+        return {
+          latlng: sample.latlng,
+          bearing: sample.bearing,
+          status: "Sang 85 Nguyễn Thị Thập",
+          badgeColor: "text-amber-600"
+        };
+      }
+      if (mins < 510) {
+        const r = 0.00022;
+        const lat = COORDS.breakfast85[0] + Math.sin(rider.beachAngle) * r;
+        const lng = COORDS.breakfast85[1] + Math.cos(rider.beachAngle) * r;
+        return {
+          latlng: [lat, lng],
+          bearing: 120,
+          status: "Đang ăn sáng (85 NTT)",
+          badgeColor: "text-amber-600"
+        };
+      }
+
+      // 4. 08:30 - 10:30: Cả đoàn 8 xe máy chạy đội hình đi Bãi biển Cần Giờ
+      // Có độ giãn cách tự nhiên rider.staggerMins giữa các xe
+      if (mins < 630) {
+        const effMins = Math.max(510, mins - rider.staggerMins);
+        // 08:30 - 09:05 (35p): 85 NTT -> Phà Bình Khánh (Nhà Bè)
+        if (effMins < 545) {
+          const p = (effMins - 510) / 35;
+          const sample = sampleLeg(mainRoutes.toFerry, p);
+          return {
+            latlng: sample.latlng,
+            bearing: sample.bearing,
+            status: "Chạy Huỳnh Tấn Phát",
+            badgeColor: "text-sky-600"
+          };
+        }
+        // 09:05 - 09:20 (15p): Qua Phà Bình Khánh
+        if (effMins < 560) {
+          const p = (effMins - 545) / 15;
+          const sample = sampleLeg(mainRoutes.ferryCross, p);
+          return {
+            latlng: sample.latlng,
+            bearing: sample.bearing,
+            status: "⛴️ Đang qua Phà Bình Khánh",
+            badgeColor: "text-indigo-600"
+          };
+        }
+        // 09:20 - 10:30 (70p): Đường Rừng Sác -> Duyên Hải -> Bãi biển Cần Giờ
+        const p = Math.min(1, (effMins - 560) / (70 - rider.staggerMins));
+        const sample = sampleLeg(mainRoutes.toBeach, p);
+        return {
+          latlng: sample.latlng,
+          bearing: sample.bearing,
+          status: p >= 1 ? "Đã tới Bãi biển Cần Giờ" : "Đường Rừng Sác → Cần Giờ",
+          badgeColor: p >= 1 ? "text-teal-600" : "text-sky-600"
+        };
+      }
+
+      // 5. 10:30 - 14:30: Nghỉ ngơi, ăn trưa, vui chơi tại Bãi biển Công viên Cần Giờ
+      // Di chuyển nhẹ nhàng quanh khu vực bãi biển/công viên
+      if (mins < 870) {
+        const t = (mins - 630) * 0.08 + rider.id * 1.1;
+        const radius = 0.0012 + (rider.id % 3) * 0.0005;
+        const lat = COORDS.canGioBeach[0] + Math.sin(t) * radius * 0.6;
+        const lng = COORDS.canGioBeach[1] + Math.cos(t * 0.8) * radius;
+        const bearing = ((Math.atan2(Math.cos(t * 0.8), Math.cos(t)) * 180 / Math.PI) + 360) % 360;
+        const subStatus = mins < 720 ? "🏖️ Vui chơi bãi biển" : mins < 795 ? "🦀 Ăn trưa hải sản" : "🌴 Nghỉ ngơi công viên";
+        return {
+          latlng: [lat, lng],
+          bearing,
+          status: subStatus,
+          badgeColor: "text-teal-600"
+        };
+      }
+
+      // 6. 14:30 - 17:00: Cả đoàn đi xe máy về lại TP.HCM (150 phút)
+      if (mins < 1020) {
+        const effMins = Math.max(870, mins - rider.staggerMins);
+        // 14:30 - 15:50 (80p): Bãi biển -> Phà Bình Khánh (Cần Giờ)
+        if (effMins < 950) {
+          const p = (effMins - 870) / 80;
+          const sample = sampleLeg(mainRoutes.backToFerry, p);
+          return {
+            latlng: sample.latlng,
+            bearing: sample.bearing,
+            status: "Rừng Sác → Về TP.HCM",
+            badgeColor: "text-orange-600"
+          };
+        }
+        // 15:50 - 16:10 (20p): Qua Phà Bình Khánh (lượt về)
+        if (effMins < 970) {
+          const p = (effMins - 950) / 20;
+          const sample = sampleLeg(mainRoutes.ferryBack, p);
+          return {
+            latlng: sample.latlng,
+            bearing: sample.bearing,
+            status: "⛴️ Qua Phà Bình Khánh (về)",
+            badgeColor: "text-indigo-600"
+          };
+        }
+        // 16:10 - 17:00 (50p): Phà Bình Khánh (Nhà Bè) -> Q.7
+        const p = Math.min(1, (effMins - 970) / (50 - rider.staggerMins));
+        const sample = sampleLeg(mainRoutes.backToQ7, p);
+        return {
+          latlng: sample.latlng,
+          bearing: sample.bearing,
+          status: p >= 1 ? "Đã về tới Q.7" : "Huỳnh Tấn Phát → Q.7",
+          badgeColor: p >= 1 ? "text-emerald-600" : "text-orange-600"
+        };
+      }
+
+      // 7. 17:00 - 17:30: Ăn tối (Tùy chọn) tại Q.7
+      if (mins < 1050) {
+        const r = 0.00028;
+        const lat = COORDS.goQ7[0] + Math.sin(rider.beachAngle) * r;
+        const lng = COORDS.goQ7[1] + Math.cos(rider.beachAngle) * r;
+        return {
+          latlng: [lat, lng],
+          bearing: 0,
+          status: "🍻 Ăn tối tại Q.7",
+          badgeColor: "text-amber-600"
+        };
+      }
+
+      // 8. 17:30 - 18:00: Giải tán — 8 người tỏa ra chạy về lại đúng 8 điểm xuất phát ban đầu
+      const p = Math.min(1, Math.max(0, (mins - 1050) / 30));
+      const sample = sampleLeg(rider.disperseLeg, p);
+      return {
+        latlng: sample.latlng,
+        bearing: sample.bearing,
+        status: p >= 1 ? `🏠 Đã về ${rider.district}` : `Về lại ${rider.district}`,
+        badgeColor: p >= 1 ? "text-emerald-600" : "text-purple-600"
+      };
+    }
+
+    /**
+     * =========================================================================
+     * 8. CẬP NHẬT GIAO DIỆN & VÒNG LẶP ANIMATION
+     * =========================================================================
+     */
+    function getPlanAtTime(mins) {
+      for (let i = 0; i < ITINERARY.length; i++) {
+        const item = ITINERARY[i];
+        if (mins >= item.start && (mins < item.end || (i === ITINERARY.length - 1 && mins <= item.end))) {
+          return item;
+        }
+      }
+      return ITINERARY[0];
+    }
+
+    function updateUI(forceCamera = false) {
+      const plan = getPlanAtTime(currentTime);
+      clockDisplay.textContent = formatMinutes(currentTime);
+      slider.value = currentTime;
+      phaseEmoji.textContent = plan.icon;
+      phaseBadge.textContent = plan.badge;
+      currentStatusDesc.textContent = `${plan.title} — ${plan.location}`;
+
+      // Highlight mốc lịch trình hiện tại
+      if (activePlanId !== plan.id) {
+        activePlanId = plan.id;
+        ITINERARY.forEach((item) => {
+          const el = document.getElementById(`plan-card-${item.id}`);
+          if (!el) return;
+          if (item.id === plan.id) {
+            el.classList.remove("border-slate-100", "bg-slate-50/70");
+            el.classList.add("border-sky-500", "bg-sky-50", "shadow-xs");
+          } else {
+            el.classList.remove("border-sky-500", "bg-sky-50", "shadow-xs");
+            el.classList.add("border-slate-100", "bg-slate-50/70");
+          }
+        });
+      }
+
+      if (riders.length === 0 || !mainRoutes.toFerry) return;
+
+      let sumLat = 0;
+      let sumLng = 0;
+
+      riders.forEach((rider) => {
+        const st = computeRiderState(rider, currentTime);
+        rider.marker.setLatLng(st.latlng);
+        const rotEl = document.getElementById(`rotator-${rider.id}`);
+        if (rotEl) rotEl.style.transform = `rotate(${st.bearing.toFixed(1)}deg)`;
+
+        const statusEl = document.getElementById(`rider-status-${rider.id}`);
+        if (statusEl) {
+          statusEl.textContent = st.status;
+          statusEl.className = `text-[11px] font-bold truncate ${st.badgeColor}`;
+        }
+
+        sumLat += st.latlng[0];
+        sumLng += st.latlng[1];
+      });
+
+      // Tự động bám theo tâm của đoàn 8 xe máy
+      if (cameraMode === "follow") {
+        const now = performance.now();
+        if (forceCamera || now - lastPanTime > 120) {
+          lastPanTime = now;
+          const center = [sumLat / riders.length, sumLng / riders.length];
+          if (forceCamera) {
+            map.setView(center, plan.zoom, { animate: true, duration: 0.6 });
+          } else {
+            map.panTo(center, { animate: true, duration: 0.25, easeLinearity: 0.5 });
+          }
+        }
+      }
+    }
+
+    function animate(timestamp) {
+      if (!isPlaying) return;
+      if (lastTimestamp === null) lastTimestamp = timestamp;
+      const deltaSec = (timestamp - lastTimestamp) / 1000;
+      lastTimestamp = timestamp;
+
+      // 1x = 4 phút giả lập / giây
+      currentTime += deltaSec * 4 * playbackSpeed;
+
+      if (currentTime >= END_TIME) {
+        currentTime = END_TIME;
+        updateUI(false);
+        setPlaying(false);
+        return;
+      }
+
+      updateUI(false);
+      requestAnimationFrame(animate);
+    }
+
+    function setPlaying(state) {
+      isPlaying = state;
+      if (isPlaying) {
+        if (currentTime >= END_TIME) currentTime = START_TIME;
+        lastTimestamp = null;
+        playPauseIcon.textContent = "⏸";
+        playPauseLabel.textContent = "Tạm dừng";
+        playPauseBtn.classList.replace("bg-sky-600", "bg-amber-500");
+        playPauseBtn.classList.replace("hover:bg-sky-700", "hover:bg-amber-600");
+        requestAnimationFrame(animate);
+      } else {
+        playPauseIcon.textContent = "▶";
+        playPauseLabel.textContent = currentTime >= END_TIME ? "Phát lại" : "Phát";
+        playPauseBtn.classList.replace("bg-amber-500", "bg-sky-600");
+        playPauseBtn.classList.replace("hover:bg-amber-600", "hover:bg-sky-700");
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 9. RENDER SIDEBAR & SỰ KIỆN TƯƠNG TÁC
+     * =========================================================================
+     */
+    function renderPlanList() {
+      planTabContent.innerHTML = ITINERARY.map((item) => `
+        <button
+          id="plan-card-${item.id}"
+          onclick="jumpToPlan(${item.id})"
+          class="w-full text-left p-2.5 rounded-xl border-2 border-slate-100 bg-slate-50/70 hover:bg-sky-50/70 hover:border-sky-200 transition-all flex items-start gap-2.5 cursor-pointer"
+        >
+          <div class="w-8 h-8 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center text-base shrink-0">
+            ${item.icon}
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] font-extrabold text-sky-700">${item.timeLabel}</div>
+            <div class="text-xs font-bold text-slate-900 leading-snug mt-0.5">${item.title}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 leading-snug">${item.location}</div>
+          </div>
+        </button>
+      `).join("");
+    }
+
+    function renderRidersList() {
+      ridersTabContent.innerHTML = riders.map((r) => `
+        <div
+          onclick="focusRider(${r.id})"
+          class="p-2.5 rounded-xl border border-slate-100 bg-slate-50/80 hover:bg-sky-50/70 transition-all flex items-center gap-2.5 cursor-pointer"
+        >
+          <div class="w-8 h-8 rounded-full flex items-center justify-center text-white font-extrabold text-xs shrink-0 shadow-xs" style="background:${r.color}">
+            ${r.name[0]}
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-extrabold text-slate-900">${r.name}</span>
+              <span class="text-[10px] font-semibold text-slate-400">${r.district}</span>
+            </div>
+            <div id="rider-status-${r.id}" class="text-[11px] font-bold text-sky-600 truncate">Đang chuẩn bị...</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    window.jumpToPlan = function (id) {
+      const item = ITINERARY.find((i) => i.id === id);
+      if (!item) return;
+      currentTime = item.start;
+      updateUI(false);
+      map.setView(item.focusCoord, item.zoom, { animate: true, duration: 0.7 });
+    };
+
+    window.focusRider = function (id) {
+      const rider = riders.find((r) => r.id === id);
+      if (!rider) return;
+      map.setView(rider.marker.getLatLng(), 15, { animate: true, duration: 0.6 });
+    };
+
+    window.setTime = function (mins) {
+      currentTime = Math.min(END_TIME, Math.max(START_TIME, mins));
+      updateUI(true);
+    };
+
+    window.setCameraMode = function (mode) {
+      cameraMode = mode;
+      const followBtn = document.getElementById("camFollowBtn");
+      const overviewBtn = document.getElementById("camOverviewBtn");
+
+      if (mode === "follow") {
+        followBtn.classList.add("bg-white", "text-sky-700", "shadow-xs");
+        followBtn.classList.remove("text-slate-600");
+        overviewBtn.classList.remove("bg-white", "text-sky-700", "shadow-xs");
+        overviewBtn.classList.add("text-slate-600");
+        updateUI(true);
+      } else {
+        overviewBtn.classList.add("bg-white", "text-sky-700", "shadow-xs");
+        overviewBtn.classList.remove("text-slate-600");
+        followBtn.classList.remove("bg-white", "text-sky-700", "shadow-xs");
+        followBtn.classList.add("text-slate-600");
+        if (allBounds) map.fitBounds(allBounds, { animate: true, duration: 0.7 });
+      }
+    };
+
+    window.toggleSidebar = function () {
+      sidebarOpen = !sidebarOpen;
+      if (sidebarOpen) {
+        sidebarPanel.classList.remove("translate-x-[120%]");
+        sidebarPanel.classList.add("translate-x-0");
+      } else {
+        sidebarPanel.classList.add("translate-x-[120%]");
+        sidebarPanel.classList.remove("translate-x-0");
+      }
+    };
+
+    window.switchSidebarTab = function (tab) {
+      const planBtn = document.getElementById("tabPlanBtn");
+      const ridersBtn = document.getElementById("tabRidersBtn");
+      if (tab === "plan") {
+        planTabContent.classList.remove("hidden");
+        ridersTabContent.classList.add("hidden");
+        planBtn.classList.add("bg-white", "text-sky-700", "shadow-xs");
+        planBtn.classList.remove("text-slate-600");
+        ridersBtn.classList.remove("bg-white", "text-sky-700", "shadow-xs");
+        ridersBtn.classList.add("text-slate-600");
+      } else {
+        planTabContent.classList.add("hidden");
+        ridersTabContent.classList.remove("hidden");
+        ridersBtn.classList.add("bg-white", "text-sky-700", "shadow-xs");
+        ridersBtn.classList.remove("text-slate-600");
+        planBtn.classList.remove("bg-white", "text-sky-700", "shadow-xs");
+        planBtn.classList.add("text-slate-600");
+      }
+    };
+
+    // Chuyển kiểu bản đồ
+    document.querySelectorAll(".layer-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.layer;
+        if (key === currentLayerKey) return;
+        map.removeLayer(tileLayers[currentLayerKey]);
+        tileLayers[key].addTo(map);
+        currentLayerKey = key;
+
+        document.querySelectorAll(".layer-btn").forEach((b) => {
+          b.classList.remove("bg-sky-600", "text-white", "shadow-xs");
+          b.classList.add("text-slate-600");
+        });
+        btn.classList.add("bg-sky-600", "text-white", "shadow-xs");
+        btn.classList.remove("text-slate-600");
+      });
+    });
+
+    // Chuyển tốc độ
+    document.querySelectorAll(".speed-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        playbackSpeed = parseInt(btn.dataset.speed, 10);
+        document.querySelectorAll(".speed-btn").forEach((b) => {
+          b.classList.remove("bg-white", "text-sky-700", "shadow-xs");
+          b.classList.add("text-slate-600");
+        });
+        btn.classList.add("bg-white", "text-sky-700", "shadow-xs");
+        btn.classList.remove("text-slate-600");
+      });
+    });
+
+    playPauseBtn.addEventListener("click", () => setPlaying(!isPlaying));
+    resetBtn.addEventListener("click", () => {
+      setPlaying(false);
+      currentTime = START_TIME;
+      updateUI(true);
+    });
+    slider.addEventListener("input", (e) => {
+      currentTime = parseFloat(e.target.value);
+      updateUI(false);
+    });
+
+    // Khởi chạy ứng dụng
+    window.onload = async function () {
+      if (!sidebarOpen) {
+        sidebarPanel.classList.add("translate-x-[120%]");
+        sidebarPanel.classList.remove("translate-x-0");
+      }
+      renderPlanList();
+      initMap();
+      await loadMainRoutes();
+      await initOrRandomizeRiders();
+    };
+  </script>
+</body>
+</html>
