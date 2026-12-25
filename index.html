@@ -519,6 +519,8 @@
     let lastTimestamp = null;
     let activePlanId = -1;
     let lastPanTime = 0;
+    let lastSaveAt = 0;
+    const PROGRESS_KEY = "phuot-can-gio-progress";
 
     // Dữ liệu tuyến chính & 8 thành viên
     const mainRoutes = {
@@ -820,7 +822,55 @@
       });
     }
 
-    async function initOrRandomizeRiders() {
+    function loadSavedProgress() {
+      try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        const time = Number(data.time);
+        if (!Number.isFinite(time)) return null;
+        return {
+          time: Math.min(END_TIME, Math.max(START_TIME, time)),
+          starts: Array.isArray(data.starts) ? data.starts : null
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function restoreSavedStarts(savedStarts) {
+      if (!Array.isArray(savedStarts) || savedStarts.length !== RIDER_PROFILES.length) return null;
+      const restored = RIDER_PROFILES.map((profile, idx) => {
+        if (profile.fixedStart) {
+          return {
+            district: profile.fixedStart.district,
+            coord: [...profile.fixedStart.coord]
+          };
+        }
+        const saved = savedStarts[idx];
+        const lat = Number(saved?.coord?.[0]);
+        const lng = Number(saved?.coord?.[1]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        return {
+          district: String(saved.district || ""),
+          coord: [lat, lng]
+        };
+      });
+      return restored.every(Boolean) ? restored : null;
+    }
+
+    function saveProgress() {
+      if (!riders.length) return;
+      try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+          time: currentTime,
+          starts: riders.map((r) => ({ district: r.district, coord: r.startCoord }))
+        }));
+        lastSaveAt = performance.now();
+      } catch (e) {}
+    }
+
+    async function initOrRandomizeRiders(savedStarts) {
       // Xóa marker & polyline cũ của 8 thành viên nếu có
       riders.forEach((r) => {
         if (r.marker) map.removeLayer(r.marker);
@@ -833,7 +883,7 @@
       loadingOverlay.classList.remove("opacity-0", "pointer-events-none");
       loadingText.textContent = "Đang định tuyến đường thật cho 8 thành viên...";
 
-      const randomStarts = pickStartsForRiders();
+      const randomStarts = restoreSavedStarts(savedStarts) || pickStartsForRiders();
 
       // Gọi OSRM song song cho 8 thành viên (hội quân về Go! Q.7)
       const gatherLegs = await Promise.all(
@@ -897,6 +947,7 @@
       setTimeout(() => { loadingOverlay.style.display = "none"; }, 300);
 
       updateUI(true);
+      saveProgress();
     }
 
     window.randomizeStarts = async function () {
@@ -1166,11 +1217,16 @@
         return;
       }
 
+      if (timestamp - lastSaveAt > 1000) saveProgress();
       updateUI(false);
       requestAnimationFrame(animate);
     }
 
     function setPlaying(state) {
+      if (state === isPlaying) {
+        if (!state) saveProgress();
+        return;
+      }
       isPlaying = state;
       if (isPlaying) {
         if (currentTime >= END_TIME) currentTime = START_TIME;
@@ -1185,6 +1241,7 @@
         playPauseLabel.textContent = currentTime >= END_TIME ? "Phát lại" : "Phát";
         playPauseBtn.classList.replace("bg-amber-500", "bg-sky-600");
         playPauseBtn.classList.replace("hover:bg-amber-600", "hover:bg-sky-700");
+        saveProgress();
       }
     }
 
@@ -1238,6 +1295,8 @@
       currentTime = item.start;
       updateUI(false);
       map.setView(item.focusCoord, item.zoom, { animate: true, duration: 0.7 });
+      saveProgress();
+      if (currentTime < END_TIME) setPlaying(true);
     };
 
     window.focusRider = function (id) {
@@ -1249,6 +1308,9 @@
     window.setTime = function (mins) {
       currentTime = Math.min(END_TIME, Math.max(START_TIME, mins));
       updateUI(true);
+      saveProgress();
+      if (currentTime < END_TIME) setPlaying(true);
+      else setPlaying(false);
     };
 
     window.setCameraMode = function (mode) {
@@ -1339,10 +1401,16 @@
       setPlaying(false);
       currentTime = START_TIME;
       updateUI(true);
+      saveProgress();
     });
     slider.addEventListener("input", (e) => {
       currentTime = parseFloat(e.target.value);
       updateUI(false);
+      saveProgress();
+    });
+    window.addEventListener("pagehide", saveProgress);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") saveProgress();
     });
 
     // Khởi chạy ứng dụng
@@ -1353,8 +1421,11 @@
       }
       renderPlanList();
       initMap();
+      const saved = loadSavedProgress();
+      if (saved) currentTime = saved.time;
       await loadMainRoutes();
-      await initOrRandomizeRiders();
+      await initOrRandomizeRiders(saved?.starts);
+      if (currentTime < END_TIME) setPlaying(true);
     };
   </script>
 </body>
